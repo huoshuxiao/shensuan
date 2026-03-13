@@ -1,0 +1,180 @@
+import os
+import random
+import time
+
+import akshare as ak
+import pandas as pd
+import pytest
+
+from com.sun.shensuan import stock_main
+from com.sun.shensuan.config import config
+from com.sun.shensuan.stock.common import utils
+from com.sun.shensuan.stock.data.extract import top_10
+
+
+def test_base_001():
+    # 股票列表-A股 沪深京三个交易所
+    base = ak.stock_info_a_code_name()
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_base_list.csv')
+    base.to_csv(file, encoding='utf-8', index=False)  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+
+def test_base_002():
+
+    """
+    获取 SH 和 SZ 的股票列表，并合并到主数据框中。
+    """
+    # 数据格式不一致，合并后列乱。
+
+    # ak.stock_info_sz_name_code() 获取深圳列表
+    sz_list = ak.stock_info_sz_name_code(symbol="A股列表")  # 获取深圳A股列表
+    sz_list['exchange'] = 'SZ'  # 添加交易所列
+    # 板块/A股代码/A股简称/A股上市日期/A股总股本/A股流通股本/所属行业
+    sz_list.rename(columns={'A股代码': '代码'}, inplace=True)  # 重命名以匹配主表
+    sz_list.rename(columns={'A股简称': '名称'}, inplace=True)  # 重命名以匹配主表
+    sz_list.rename(columns={'A股上市日期': '上市日期'}, inplace=True)  # 重命名以匹配主表
+    # sz_list["代码"] = sz_list["代码"].astype(str).str.zfill(6)
+
+    # ak.stock_info_sh_name_code() 获取上海列表
+    sh_list = ak.stock_info_sh_name_code(symbol="主板A股")  # 获取上海主板A股列表
+    sh_list['exchange'] = 'SH'  # 添加交易所列
+    sh_list['板块'] = '主板'  # 添加板块
+    # 证券代码/证券简称/公司全称/上市日期
+    sh_list.rename(columns={'证券代码': '代码'}, inplace=True)  # 重命名以匹配主表
+    sh_list.rename(columns={'证券简称': '名称'}, inplace=True)  # 重命名以匹配主表
+
+    sh_list2 = ak.stock_info_sh_name_code(symbol="科创板")  # 获取上海科创板A股列表
+    sh_list2['exchange'] = 'SH'  # 添加交易所列
+    sh_list2['板块'] = '科创板'  # 添加板块
+    # 证券代码/证券简称/公司全称/上市日期
+    sh_list2.rename(columns={'证券代码': '代码'}, inplace=True)  # 重命名以匹配主表
+    sh_list2.rename(columns={'证券简称': '名称'}, inplace=True)  # 重命名以匹配主表
+
+    # ak.stock_info_bj_name_code() 获取北证列表
+    bj_list = ak.stock_info_bj_name_code()  # 获取北证列表
+    bj_list['exchange'] = 'BJ'  # 添加交易所列
+    # 证券代码/证券简称/总股本/流通股本/上市日期/所属行业/地区/报告日期
+    bj_list.rename(columns={'证券代码': '代码'}, inplace=True)  # 重命名以匹配主表
+    bj_list.rename(columns={'证券简称': '名称'}, inplace=True)  # 重命名以匹配主表
+
+    # 合并上海和深圳列表
+    exchange_df = pd.concat([sz_list, sh_list, sh_list2, bj_list], ignore_index=True)
+
+    # 将交易所信息合并到主数据框
+    # 注意：如果主数据框的 '代码' 列类型与 exchange_df 的 '代码' 列类型不同（如一个是 int，一个是 str），需要先统一
+    exchange_df['代码'] = exchange_df['代码'].astype(str)
+
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_base_list2.csv')
+    exchange_df.to_csv(file, encoding='utf-8', index=False)  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+
+def test_base_003():
+    # 实时行情数据
+    df = ak.stock_zh_a_spot()
+
+    """
+    根据股票代码添加交易场所列。
+    """
+    # 假设 '代码' 是实际的列名
+    code_column_name = '代码'  # 请根据实际返回的列名修改
+    if code_column_name in df.columns:
+        # 将 '代码' 列设为索引
+        df.set_index(code_column_name, inplace=True)
+
+        # 从新的索引（即原来的代码）中提取交易所信息
+        # df.index.str 可以对索引进行字符串操作
+        df['exchange'] = df.index.str[:2].str.upper()
+
+    # def get_exchange(stock_code):
+    #     match = re.match(r'^(sh|sz|bj)', str(stock_code), re.IGNORECASE)
+    #     if match:
+    #         return match.group(1).upper()
+    #     else:
+    #         return 'UNKNOWN'
+    #
+    # df['exchange'] = df['代码'].apply(get_exchange)  # 假设 ak.stock_zh_a_spot() 的代码列名为 '代码'
+
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_base_list3.csv')
+    df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+
+def test_flow_001():
+    # try:
+    code = '603738'
+    name = '泰晶科技'
+    df = ak.stock_individual_fund_flow(stock=code, market="sh")
+
+    df['代码'] = code
+    df['名称'] = name
+    #
+    # columns = [
+    #     "代码", # 新增列
+    #     "名称", # 新增列
+    #     "日期",
+    #     "主力净流入-净额",
+    #     "小单净流入-净额",
+    #     "中单净流入-净额",
+    #     "大单净流入-净额",
+    #     "超大单净流入-净额",
+    #     "主力净流入-净占比",
+    #     "小单净流入-净占比",
+    #     "中单净流入-净占比",
+    #     "大单净流入-净占比",
+    #     "超大单净流入-净占比",
+    #     "收盘价",
+    #     "涨跌幅",
+    #     "-",
+    #     "-",
+    # ]
+    #
+    # 重新排列列
+    df = df.reindex(columns=config.get('data.stock.columns.money_flow'),fill_value=0.00)
+    # 设置 '代码' 为索引
+    df.set_index('代码', inplace=True, drop=True)
+
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_money_flow_list1.csv')
+    df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+    # except Exception as e:
+    #     logger.logger.error(f"获取 600094 的资金流向数据时出错: {e}")
+    print(df)
+    print(f"共获取到 1 只股票，开始获取资金流向数据...")
+
+
+def test_top_10_001():
+    # 数据要素少，放弃 TODO
+    # # today = str(utils.today_8())
+    # df = ak.stock_gdfx_top_10_em(symbol="sh688686",date="20250930")
+    # # print(today)
+    # # print(stock_gdfx_top_10_em_df)
+    # # 保存到本地 CSV 文件
+    # file = os.path.join(os.path.dirname(__file__), 'stock_top_10_1.csv')
+    # df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+    # 主要股东
+    stock_main_stock_holder_df = ak.stock_main_stock_holder(stock="920000").head(10)
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_top_10_2.csv')
+    stock_main_stock_holder_df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+
+@pytest.mark.asyncio
+async def test_top_10_002():
+    await top_10.run()
+
+
+def test_top_10_003():
+    tag = "十大股东"
+    print("获取 {}".format(tag))
+
+
+def test_yaml_001():
+    print(config.get('data.stock.columns.money_flow'))
+
+
+@pytest.mark.asyncio
+async def test_main_001():
+    await stock_main.main()
