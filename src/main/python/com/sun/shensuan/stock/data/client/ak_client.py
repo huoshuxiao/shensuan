@@ -1,4 +1,6 @@
+import asyncio
 import os
+import warnings
 
 import akshare as ak
 import pandas as pd
@@ -10,6 +12,37 @@ from com.sun.shensuan.common import utils as c_utils
 from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.common import consts, utils
 from com.sun.shensuan.stock.config import logger
+
+
+# 忽略所有 FutureWarning
+warnings.simplefilter(action='ignore', category=FutureWarning)
+
+# 定义需要重试的网络异常元组
+RETRYABLE_NETWORK_ERRORS = (
+    ConnectionError,
+    ConnectTimeout,
+    urllib3.exceptions.ConnectTimeoutError,
+    urllib3.exceptions.PoolError,
+    urllib3.exceptions.ProtocolError,
+    # RemoteDisconnected,
+    # 可以在这里添加更多需要重试的网络错误
+)
+@retry(
+    # 停止条件：最多重试3次
+    stop=stop_after_attempt(5),
+    # 等待策略：指数退避，初始等待2秒
+    wait=wait_exponential(multiplier=1, min=5, max=30),
+    # 重试条件：只对指定的网络异常进行重试
+    retry=retry_if_exception_type(RETRYABLE_NETWORK_ERRORS),
+    reraise=True  # 如果达到重试上限，将引发 RetryError
+)
+def __execute__(func, **kwargs):
+    """
+    一个通用的重试执行函数。
+    它接受一个函数和其参数，然后执行该函数，并由 tenacity 处理重试逻辑。
+    """
+    logger.logger.info(f"    尝试调用 {func.__name__} {kwargs}")
+    return func(**kwargs)
 
 
 def get_base():
@@ -31,7 +64,7 @@ def get_base():
     # 保存到本地 CSV 文件
     file_path = utils.get_base_file_path()
     df.to_csv(file_path, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
-    logger.log("数据已保存到 {} 数量 {}".format(file_path, df.size))
+    logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, df.shape))
 
 
 # 效率原因：
@@ -60,7 +93,11 @@ async def get_money_flow():
         try:
             logger.log(f"正在处理: {full_code} - {name}")
             # 获取该股票的资金流向数据
-            df = await __get_money_flow__(stock_code_numeric, market_prefix)
+            # df = ak.stock_individual_fund_flow(stock=stock_code_numeric, market=market_prefix)
+            df = __execute__(ak.stock_individual_fund_flow, stock=stock_code_numeric, market=market_prefix)
+            # await asyncio.to_thread(func, ...) 会将这个同步函数 func 提交到一个线程池中执行，同时释放当前的 asyncio 事件循环，
+            # 允许其他协程运行。当线程池中的任务完成后，await 会获取其结果。
+            # df = await asyncio.to_thread(__execute__, ak.stock_individual_fund_flow, stock=stock_code_numeric, market=market_prefix)
 
             # 添加 '代码' 和 '名称' 列
             df['代码'] = stock_code_numeric
@@ -78,41 +115,20 @@ async def get_money_flow():
             c_utils.sleep()
 
         except Exception as e:
+            print(f"  [异步任务] 获取股东信息时发生未预期的错误: {type(e).__name__}: {e}")
             logger.logger.error(f"获取 {full_code} 的资金流向数据时出错: {e}")
             break
 
     if all_fund_flows:
         # 将所有股票的资金流数据合并
         final_df = pd.concat(all_fund_flows, ignore_index=False)  # ignore_index=False 保留原有的 multi-index 或 series index
-        logger.log(f"\n所有数据处理完成，合并后的 DataFrame 形状: {final_df.shape}")
+        logger.logger.info(f"\n所有数据处理完成，合并后的 DataFrame 形状: {final_df.shape}")
         # 保存到本地 CSV 文件
         file_path = os.path.join(config.get('data.raw'), consts.CSV_FILE_NAME_FLOW)
         final_df.to_csv(file_path, encoding='utf-8',header=False)  # encoding='utf-8' 来避免 BOM 带来的潜在问题
-        logger.log("数据已保存到 {}".format(file_path))
+        logger.logger.info("数据已保存到 {}".format(file_path))
     else:
         logger.logger.warning("\n未能获取到任何资金流向数据。")
-
-# 定义需要重试的网络异常元组
-RETRYABLE_NETWORK_ERRORS = (
-    ConnectionError,
-    ConnectTimeout,
-    urllib3.exceptions.ConnectTimeoutError,
-    urllib3.exceptions.NewConnectionError,
-    # RemoteDisconnected,
-    # 可以在这里添加更多需要重试的网络错误
-)
-@retry(
-    # 停止条件：最多重试3次
-    stop=stop_after_attempt(5),
-    # 等待策略：指数退避，初始等待2秒
-    wait=wait_exponential(multiplier=1, min=5, max=30),
-    # 重试条件：只对指定的网络异常进行重试
-    retry=retry_if_exception_type(RETRYABLE_NETWORK_ERRORS),
-    reraise=True  # 如果达到重试上限，将引发 RetryError
-)
-async def __get_money_flow__(code, market):
-    logger.log(f"正在处理: {code}")
-    return ak.stock_individual_fund_flow(stock=code, market=market)
 
 
 # 效率慢于雪球 6H
@@ -128,21 +144,26 @@ async def get_top_10():
     code_name_map = dict(zip(df['代码'], df['名称']))
     all_fund_flows = []
 
-    # is_run = False
     for full_code, name in code_name_map.items():
-        #
-        # if full_code == 'sh600563':
-        #     is_run = True
-        # if not is_run:
-        #     continue
 
         # 从完整代码中分离出市场前缀和纯数字代码
-        # market_prefix = full_code[:2].lower()  # 'sh', 'sz', 'bj'
+        market_prefix = full_code[:2].lower()  # 'sh', 'sz', 'bj'
         stock_code_numeric = str(full_code[2:])  # '600000', '000001', '920000'
+
+        # 缩小数据量
+        if market_prefix not in config.get('data.stock.base.exchange'):
+            continue
+        # if int(stock_code_numeric) < int(config.get('data.stock.money_flow.code')):
+        #     continue
+
         try:
+
             logger.log(f"正在处理: {full_code} - {name}")
             # 主要股东
-            top_10_df = ak.stock_main_stock_holder(stock=full_code).head(10)
+            # await asyncio.to_thread(func, ...) 会将这个同步函数 func 提交到一个线程池中执行，同时释放当前的 asyncio 事件循环，
+            # 允许其他协程运行。当线程池中的任务完成后，await 会获取其结果。
+            df = await asyncio.to_thread(__execute__, ak.stock_main_stock_holder, stock=full_code)
+            top_10_df = df.head(10)
 
             # 添加 '代码' 和 '名称' 列
             top_10_df.insert(0, '名称', name)
@@ -160,11 +181,11 @@ async def get_top_10():
     if all_fund_flows:
         # 将所有股票的资金流数据合并
         final_df = pd.concat(all_fund_flows, ignore_index=False)  # ignore_index=False 保留原有的 multi-index 或 series index
-        logger.log(f"\n所有数据处理完成，合并后的 DataFrame 形状: {final_df.shape}")
+        logger.logger.info(f"\n所有数据处理完成，合并后的 DataFrame 形状: {final_df.shape}")
         # 保存到本地 CSV 文件
         file_path = os.path.join(config.get('data.raw'), file)
         final_df.to_csv(file_path, encoding='utf-8', header=True, index=False)  # encoding='utf-8' 来避免 BOM 带来的潜在问题
-        logger.log("数据已保存到 {}".format(file_path))
+        logger.logger.info("数据已保存到 {}".format(file_path))
     else:
         logger.logger.warning(f"\n未能获取到任何 {tag} 数据。")
 

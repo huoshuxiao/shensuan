@@ -25,4 +25,4 @@ async def run():
     # 保存到本地 CSV 文件，同时去掉行索引和列标题
     file_path = utils.get_feature_base_file_path()
     new_df.to_csv(file_path, encoding='utf-8', header=False, index=False)  # encoding='utf-8' 来避免 BOM 带来的潜在问题
-    logger.log("数据已保存到 {} 数量 {}".format(file_path, new_df.size))
+    logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, new_df.shape))
