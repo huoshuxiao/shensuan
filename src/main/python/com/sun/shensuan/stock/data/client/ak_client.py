@@ -4,9 +4,10 @@ import warnings
 
 import akshare as ak
 import pandas as pd
+import requests
 import urllib3
-from requests import ConnectTimeout
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from requests.exceptions import ConnectionError, ConnectTimeout, ReadTimeout
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, RetryError
 
 from com.sun.shensuan.common import utils as c_utils
 from com.sun.shensuan.config import config
@@ -17,24 +18,61 @@ from com.sun.shensuan.stock.config import logger
 # 忽略所有 FutureWarning
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
+# --- 猴子补丁：为 requests 添加默认超时 ---
+DEFAULT_TIMEOUT = 60 * 5  # 设置全局默认超时为 10 秒
+
+# 1. 保存原始的 requests 函数引用
+_original_request = requests.request
+_original_get = requests.get
+_original_post = requests.post
+
+
+# 2. 定义一个带默认超时的包装函数
+def patched_request(method, url, **kwargs):
+    # 如果调用者没有显式传入 timeout，则使用默认值
+    kwargs.setdefault('timeout', DEFAULT_TIMEOUT)
+    # 3. 调用原始的 requests.request
+    return _original_request(method, url, **kwargs)
+
+# 定义一个带默认超时的 get 包装函数
+def patched_get(url, **kwargs):
+    kwargs.setdefault('timeout', DEFAULT_TIMEOUT)
+    # 调用原始的 requests.get
+    return _original_get(url, **kwargs)
+
+# 定义一个带默认超时的 post 包装函数
+def patched_post(url, **kwargs):
+    kwargs.setdefault('timeout', DEFAULT_TIMEOUT)
+    # 调用原始的 requests.post
+    return _original_post(url, **kwargs)
+
+# 4. 应用猴子补丁
+requests.request = patched_request
+requests.get = patched_get
+requests.post = patched_post
+
+
 # 定义需要重试的网络异常元组
 RETRYABLE_NETWORK_ERRORS = (
     ConnectionError,
     ConnectTimeout,
+    ReadTimeout,
     urllib3.exceptions.ConnectTimeoutError,
+    urllib3.exceptions.ReadTimeoutError,
     urllib3.exceptions.PoolError,
     urllib3.exceptions.ProtocolError,
     # RemoteDisconnected,
     # 可以在这里添加更多需要重试的网络错误
 )
 @retry(
-    # 停止条件：最多重试3次
+    # 停止条件：最多重试5次
     stop=stop_after_attempt(5),
-    # 等待策略：指数退避，初始等待2秒
+    # 等待策略：指数退避，min=5: 等待时间的最小值为 5 秒。max=30: 等待时间的最大值为 30 秒。
     wait=wait_exponential(multiplier=1, min=5, max=30),
     # 重试条件：只对指定的网络异常进行重试
     retry=retry_if_exception_type(RETRYABLE_NETWORK_ERRORS),
-    reraise=True  # 如果达到重试上限，将引发 RetryError
+    # reraise=True  # 如果达到重试上限，抛出最后一次失败的原始异常
+    # reraise=False  # 默认就是 False。如果达到重试上限，会抛出 RetryError
 )
 def __execute__(func, **kwargs):
     """
@@ -70,7 +108,14 @@ def get_base():
 # 效率原因：
 #     数据对象：SH601000
 async def get_money_flow():
-    df = pd.read_csv(utils.get_base_file_path())
+    _df = pd.read_csv(utils.get_base_file_path())
+    base1_df = pd.DataFrame({
+        '代码': ['sh689009'],
+        '名称': ['九号公司'],
+        # '交易所': ['sh']
+    })
+    # 合并df
+    df = pd.concat([_df, base1_df], ignore_index=True)
     logger.log("获取 个股资金流")
     """
     为资金流向 DataFrame 添加代码、名称列，并将代码设为索引。
@@ -114,8 +159,15 @@ async def get_money_flow():
             # *** 重要：添加延迟以避免过于频繁的请求 ***
             c_utils.sleep()
 
+        except RetryError as e:
+            # tenacity 在达到重试上限后会抛出 RetryError
+            # e.last_attempt.exception() 是最后一次重试失败时的原始异常 (e.g., ConnectionError)
+            original_error = e.last_attempt.exception()
+            logger.logger.error(f"[异步任务] 资金流数据获取失败，重试 {e.last_attempt.attempt_number} 次后仍失败: {type(original_error).__name__}: {original_error}")
+            break
+
         except Exception as e:
-            print(f"  [异步任务] 获取股东信息时发生未预期的错误: {type(e).__name__}: {e}")
+            print(f"[异步任务] 获取个股资金流时发生未预期的错误: {type(e).__name__}: {e}")
             logger.logger.error(f"获取 {full_code} 的资金流向数据时出错: {e}")
             break
 

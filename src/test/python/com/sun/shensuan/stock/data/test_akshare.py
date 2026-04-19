@@ -1,6 +1,7 @@
 import os
 import random
 import time
+import warnings
 
 import akshare as ak
 import pandas as pd
@@ -11,6 +12,15 @@ from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.common import utils
 from com.sun.shensuan.stock.data.extract import top_10
 
+
+# 忽略所有 FutureWarning
+warnings.simplefilter(action='ignore', category=FutureWarning)
+
+
+def test_base():
+    test_base_001()
+    test_base_002()
+    test_base_003()
 
 def test_base_001():
     # 股票列表-A股 沪深京三个交易所
@@ -59,7 +69,7 @@ def test_base_002():
     bj_list.rename(columns={'证券简称': '名称'}, inplace=True)  # 重命名以匹配主表
 
     # 合并上海和深圳列表
-    exchange_df = pd.concat([sz_list, sh_list, sh_list2, bj_list], ignore_index=True)
+    exchange_df = pd.concat([bj_list, sz_list, sh_list, sh_list2], ignore_index=True)
 
     # 将交易所信息合并到主数据框
     # 注意：如果主数据框的 '代码' 列类型与 exchange_df 的 '代码' 列类型不同（如一个是 int，一个是 str），需要先统一
@@ -103,8 +113,8 @@ def test_base_003():
 
 def test_flow_001():
     # try:
-    code = '603738'
-    name = '泰晶科技'
+    code = '689009'
+    name = '九号公司'
     df = ak.stock_individual_fund_flow(stock=code, market="sh")
 
     df['代码'] = code
