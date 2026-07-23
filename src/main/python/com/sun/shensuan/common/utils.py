@@ -109,7 +109,7 @@ def randoms_s(scope, count) -> list[str]:
 
 
 def sleep():
-    time.sleep(random.uniform(3.0, 6.0))
+    time.sleep(random.uniform(1.0, 3.0) / 2)
 
 
 # def sleep(random_count):

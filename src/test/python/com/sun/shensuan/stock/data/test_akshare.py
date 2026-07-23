@@ -10,7 +10,7 @@ import pytest
 from com.sun.shensuan import stock_main
 from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.common import utils
-from com.sun.shensuan.stock.data.extract import top_10
+from com.sun.shensuan.stock.data.extract import top_10, money_flow
 
 
 # 忽略所有 FutureWarning
@@ -152,6 +152,11 @@ def test_flow_001():
     #     logger.logger.error(f"获取 600094 的资金流向数据时出错: {e}")
     print(df)
     print(f"共获取到 1 只股票，开始获取资金流向数据...")
+
+
+@pytest.mark.asyncio
+async def test_flow_002():
+    await money_flow.run()
 
 
 def test_top_10_001():

@@ -10,6 +10,8 @@ from requests.exceptions import ConnectionError, ConnectTimeout, ReadTimeout
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, RetryError
 
 from com.sun.shensuan.common import utils as c_utils
+# 导入 Cookie 管理模块
+from com.sun.shensuan.common.cookie_manager import cookie_manager
 from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.common import consts, utils
 from com.sun.shensuan.stock.config import logger
@@ -18,31 +20,108 @@ from com.sun.shensuan.stock.config import logger
 # 忽略所有 FutureWarning
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
-# --- 猴子补丁：为 requests 添加默认超时 ---
+# ==================== 配置 ====================
 DEFAULT_TIMEOUT = 60 * 5  # 设置全局默认超时为 10 秒
+TARGET_URL = {
+    'sina': 'https://vip.stock.finance.sina.com.cn/mkt/',
+    'eastmoney': 'https://data.eastmoney.com/zjlx/detail.html',
+}
+
+# 标志位：防止在获取 Cookie 时触发猴子补丁
+_fetching_cookie = False
+
+def _get_headers(url):
+
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9',
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+    }
+
+    # 目前只有eastmoney请求需要Cookie，待扩展 TODO
+    if str(url).__contains__('eastmoney'):
+        if config.get('data.cookies.em'):
+            headers['Cookie'] = config.get('data.cookies.em')
+        else:
+            """获取请求头（包含 Cookie）"""
+            cookie = cookie_manager.get(TARGET_URL['eastmoney'])
+            if cookie:
+                headers['Cookie'] = cookie
+        headers['Referer'] = TARGET_URL['eastmoney']
+
+    return headers
+
+# ==================== 猴子补丁 ====================
 
 # 1. 保存原始的 requests 函数引用
 _original_request = requests.request
 _original_get = requests.get
 _original_post = requests.post
 
-
 # 2. 定义一个带默认超时的包装函数
 def patched_request(method, url, **kwargs):
+    """带默认超时和 Cookie 的 request 包装函数"""
+    global _fetching_cookie
+
+    # 如果正在获取 Cookie，使用原始函数
+    if _fetching_cookie:
+        return _original_request(method, url, **kwargs)
+
     # 如果调用者没有显式传入 timeout，则使用默认值
     kwargs.setdefault('timeout', DEFAULT_TIMEOUT)
+
+    # 合并请求头，确保用户自定义的 headers 不被覆盖
+    headers = kwargs.get('headers', {})
+    # 先应用默认 headers
+    merged_headers = _get_headers(url).copy()
+    # 再用用户传入的 headers 覆盖
+    merged_headers.update(headers)
+    kwargs['headers'] = merged_headers
+
     # 3. 调用原始的 requests.request
     return _original_request(method, url, **kwargs)
 
 # 定义一个带默认超时的 get 包装函数
 def patched_get(url, **kwargs):
+    """带默认超时和 Cookie 的 get 包装函数"""
+    global _fetching_cookie
+
+    # 如果正在获取 Cookie，使用原始函数
+    if _fetching_cookie:
+        return _original_get(url, **kwargs)
+
     kwargs.setdefault('timeout', DEFAULT_TIMEOUT)
+
+    # 合并请求头，确保用户自定义的 headers 不被覆盖
+    headers = kwargs.get('headers', {})
+    # 先应用默认 headers
+    merged_headers = _get_headers(url).copy()
+    # 再用用户传入的 headers 覆盖
+    merged_headers.update(headers)
+    kwargs['headers'] = merged_headers
+
     # 调用原始的 requests.get
     return _original_get(url, **kwargs)
 
 # 定义一个带默认超时的 post 包装函数
 def patched_post(url, **kwargs):
+    """带默认超时和 Cookie 的 post 包装函数"""
+    global _fetching_cookie
+
+    # 如果正在获取 Cookie，使用原始函数
+    if _fetching_cookie:
+        return _original_post(url, **kwargs)
+
     kwargs.setdefault('timeout', DEFAULT_TIMEOUT)
+
+    # 合并请求头，确保用户自定义的 headers 不被覆盖
+    headers = kwargs.get('headers', {})
+    # 先应用默认 headers
+    merged_headers = _get_headers(url).copy()
+    # 再用用户传入的 headers 覆盖
+    merged_headers.update(headers)
+    kwargs['headers'] = merged_headers
+
     # 调用原始的 requests.post
     return _original_post(url, **kwargs)
 
@@ -64,11 +143,12 @@ RETRYABLE_NETWORK_ERRORS = (
     # RemoteDisconnected,
     # 可以在这里添加更多需要重试的网络错误
 )
+
 @retry(
     # 停止条件：最多重试5次
     stop=stop_after_attempt(5),
     # 等待策略：指数退避，min=5: 等待时间的最小值为 5 秒。max=30: 等待时间的最大值为 30 秒。
-    wait=wait_exponential(multiplier=1, min=5, max=30),
+    wait=wait_exponential(multiplier=1, min=5, max=3600),
     # 重试条件：只对指定的网络异常进行重试
     retry=retry_if_exception_type(RETRYABLE_NETWORK_ERRORS),
     # reraise=True  # 如果达到重试上限，抛出最后一次失败的原始异常
@@ -85,6 +165,7 @@ def __execute__(func, **kwargs):
 
 def get_base():
     logger.log("获取 << 基础数据 >>")
+
     df = ak.stock_zh_a_spot()
     """
     根据股票代码添加交易场所列。
@@ -105,8 +186,6 @@ def get_base():
     logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, df.shape))
 
 
-# 效率原因：
-#     数据对象：SH601000
 async def get_money_flow():
     _df = pd.read_csv(utils.get_base_file_path())
     base1_df = pd.DataFrame({
@@ -130,10 +209,15 @@ async def get_money_flow():
         market_prefix = full_code[:2].lower()  # 'sh', 'sz', 'bj'
         stock_code_numeric = str(full_code[2:])  # '600000', '000001', '920000'
 
-        # 缩小数据量
-        if (market_prefix not in config.get('data.stock.money_flow.exchange')
-                or int(stock_code_numeric) < int(config.get('data.stock.money_flow.code'))):
-            continue
+        # 缩小数据量 除外
+        exchange = config.get('data.stock.money_flow.exchange')
+        if len(exchange) == 2:
+            if market_prefix not in exchange:
+                continue
+        else:
+            if (market_prefix not in exchange
+                    or int(stock_code_numeric) < int(config.get('data.stock.money_flow.code'))):
+                continue
 
         try:
             logger.log(f"正在处理: {full_code} - {name}")
@@ -183,7 +267,8 @@ async def get_money_flow():
         logger.logger.warning("\n未能获取到任何资金流向数据。")
 
 
-# 效率慢于雪球 6H
+# 反爬虫 TODO
+# 性能慢于雪球
 async def get_top_10():
     tag = "十大股东"
     logger.log("获取 << {} >>".format(tag))
