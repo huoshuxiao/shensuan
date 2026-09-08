@@ -2,9 +2,9 @@ import os
 
 import akshare as ak
 import pandas as pd
-from numpy.core.defchararray import upper
 
 from com.sun.shensuan.common import utils as c_utils
+from com.sun.shensuan.common.concurrency_utils import TaskRunner
 from com.sun.shensuan.common.cookie_manager import CookieManager
 from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.common import utils, consts
@@ -60,70 +60,82 @@ def get_base():
     logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, base_df.shape))
 
 
-async def __get_cookie(url):
-    cookie_manager = CookieManager(url)
-    return cookie_manager.get()
-
-async def get_base_info():
+token = ''
+# 40m -> 5m
+def get_base_info():
     tag = "<< 基础数据-个股信息 >>"
     logger.log(f"获取 {tag}")
+
+    # 1. 读取并过滤基础数据
     df = pd.read_csv(utils.get_base_file_path(consts.VERSION), dtype={'代码': str})
     base_df = df[df['交易所'].isin(config.get('data.stock.base.exchange'))]    # 排除北交所
     base_df = base_df.sort_values(by='代码', ascending=True)
 
     url='https://xueqiu.com/snowman/S/SZ000001/detail#/SDGD'
-    token = await __get_cookie(url)
+    global token
+    token = __get_cookie__(url)
 
-    base_infos = []
-    # 逻辑处理
-    # 方式 B：使用 itertuples 遍历（适合需要在循环中做复杂逻辑处理）
-    for row in base_df[['代码', '名称', '交易所']].itertuples(index=False):
-        code = row[0]
-        name = row[1]
-        exchange = upper(row[2])
+    # 2. 将 DataFrame 转换为字典列表，方便并发模块传参
+    tasks = base_df[['代码', '名称', '交易所']].to_dict('records')
 
-        try:
-            logger.log(f"{tag} 正在处理: {exchange}{code} - {name}")
-            # 获取个股基本信息 雪球财经-个股-公司概况-公司简介
-            base_info_df = ak.stock_individual_basic_info_xq(symbol=f"{exchange}{code}", token=token)
-            # 2. 将返回的 item-value 格式转换为更易操作的字典
-            info_dict = dict(zip(base_info_df['item'], base_info_df['value']))
+    # 3. 调用通用并发模块（全量执行，设置并发数为 15）
+    base_infos = TaskRunner.run(
+        tasks=tasks,
+        func=__get_base_info__,
+        max_workers=15,
+        task_name=tag
+    )
 
-            # 3. 提取目标字段
-            classi_name = info_dict.get('classi_name', '未获取到')  # 所有制性质名称
-            provincial_name = info_dict.get('provincial_name', '未获取到')  # 所属省份
-            affiliate_industry = info_dict.get('affiliate_industry', {})  # 行业信息(通常为字典)
-            industry_name = affiliate_industry.get('ind_name', '未获取到') if isinstance(affiliate_industry, dict) else '未获取到'
-
-            # 处理上市日期（原始数据通常为毫秒级时间戳，需转换为 YYYY-MM-DD 格式）
-            listed_date_ts = info_dict.get('listed_date')
-            if listed_date_ts:
-                try:
-                    # 将毫秒时间戳转换为日期格式
-                    listed_date = pd.to_datetime(listed_date_ts, unit='ms').strftime('%Y-%m-%d')
-                except Exception:
-                    listed_date = '日期格式转换失败'
-            else:
-                listed_date = '未获取到'
-
-            # 5. 【核心优化】直接构建单行字典，而不是修改原始的 item-value DataFrame
-            # 这样避免了冗余数据，且后续 pd.concat 时结构最清晰
-            base_info = {
-                '代码': code,
-                '名称': name,
-                '交易所': exchange,
-                '所有制性质名称': classi_name,
-                '所属省份': provincial_name,
-                '行业': industry_name,
-                '上市日期': listed_date
-            }
-            base_infos.append(base_info)
-            # *** 重要：添加延迟以避免过于频繁的请求 ***
-            # c_utils.sleep()
-
-        except Exception as e:
-            logger.logger.error(f"获取 {tag} {code} 数据时出错: {e}")
-            break
+    # base_infos = []
+    # # 逻辑处理
+    # # 方式 B：使用 itertuples 遍历（适合需要在循环中做复杂逻辑处理）
+    # for row in base_df[['代码', '名称', '交易所']].itertuples(index=False):
+    #     code = row[0]
+    #     name = row[1]
+    #     exchange = upper(row[2])
+    #
+    #     try:
+    #         logger.log(f"{tag} 正在处理: {exchange}{code} - {name}")
+    #         # 获取个股基本信息 雪球财经-个股-公司概况-公司简介
+    #         base_info_df = ak.stock_individual_basic_info_xq(symbol=f"{exchange}{code}", token=token)
+    #         # 2. 将返回的 item-value 格式转换为更易操作的字典
+    #         info_dict = dict(zip(base_info_df['item'], base_info_df['value']))
+    #
+    #         # 3. 提取目标字段
+    #         classi_name = info_dict.get('classi_name', '未获取到')  # 所有制性质名称
+    #         provincial_name = info_dict.get('provincial_name', '未获取到')  # 所属省份
+    #         affiliate_industry = info_dict.get('affiliate_industry', {})  # 行业信息(通常为字典)
+    #         industry_name = affiliate_industry.get('ind_name', '未获取到') if isinstance(affiliate_industry, dict) else '未获取到'
+    #
+    #         # 处理上市日期（原始数据通常为毫秒级时间戳，需转换为 YYYY-MM-DD 格式）
+    #         listed_date_ts = info_dict.get('listed_date')
+    #         if listed_date_ts:
+    #             try:
+    #                 # 将毫秒时间戳转换为日期格式
+    #                 listed_date = pd.to_datetime(listed_date_ts, unit='ms').strftime('%Y-%m-%d')
+    #             except Exception:
+    #                 listed_date = '日期格式转换失败'
+    #         else:
+    #             listed_date = '未获取到'
+    #
+    #         # 5. 【核心优化】直接构建单行字典，而不是修改原始的 item-value DataFrame
+    #         # 这样避免了冗余数据，且后续 pd.concat 时结构最清晰
+    #         base_info = {
+    #             '代码': code,
+    #             '名称': name,
+    #             '交易所': exchange,
+    #             '所有制性质名称': classi_name,
+    #             '所属省份': provincial_name,
+    #             '行业': industry_name,
+    #             '上市日期': listed_date
+    #         }
+    #         base_infos.append(base_info)
+    #         # *** 重要：添加延迟以避免过于频繁的请求 ***
+    #         # c_utils.sleep()
+    #
+    #     except Exception as e:
+    #         logger.logger.error(f"获取 {tag} {code} 数据时出错: {e}")
+    #         break
 
     if base_infos:
         df = pd.DataFrame(base_infos)
@@ -137,3 +149,59 @@ async def get_base_info():
     else:
         logger.logger.warning(tag)
 
+
+def __get_base_info__(row):
+    tag = "<< 基础数据-个股信息-__get_base_info__>>"
+    """
+    单只股票的数据获取逻辑（供并发模块调用）
+    """
+    code, name, exchange = row['代码'], row['名称'], row['交易所'].upper()
+
+    base_info = {}
+
+    try:
+        logger.log(f"{tag} 正在处理: {exchange}{code} - {name}")
+        # 获取个股基本信息 雪球财经-个股-公司概况-公司简介
+        base_info_df = ak.stock_individual_basic_info_xq(symbol=f"{exchange}{code}", token=token)
+        # 2. 将返回的 item-value 格式转换为更易操作的字典
+        info_dict = dict(zip(base_info_df['item'], base_info_df['value']))
+
+        # 3. 提取目标字段
+        classi_name = info_dict.get('classi_name', '未获取到')  # 所有制性质名称
+        provincial_name = info_dict.get('provincial_name', '未获取到')  # 所属省份
+        affiliate_industry = info_dict.get('affiliate_industry', {})  # 行业信息(通常为字典)
+        industry_name = affiliate_industry.get('ind_name', '未获取到') if isinstance(affiliate_industry, dict) else '未获取到'
+
+        # 处理上市日期（原始数据通常为毫秒级时间戳，需转换为 YYYY-MM-DD 格式）
+        listed_date_ts = info_dict.get('listed_date')
+        if listed_date_ts:
+            try:
+                # 将毫秒时间戳转换为日期格式
+                listed_date = pd.to_datetime(listed_date_ts, unit='ms').strftime('%Y-%m-%d')
+            except Exception:
+                listed_date = '日期格式转换失败'
+        else:
+            listed_date = '未获取到'
+
+        # 5. 【核心优化】直接构建单行字典，而不是修改原始的 item-value DataFrame
+        # 这样避免了冗余数据，且后续 pd.concat 时结构最清晰
+        base_info = {
+            '代码': code,
+            '名称': name,
+            '交易所': exchange,
+            '所有制性质名称': classi_name,
+            '所属省份': provincial_name,
+            '行业': industry_name,
+            '上市日期': listed_date
+        }
+    except Exception as e:
+        logger.logger.error(f"获取 {tag} {code} 数据时出错: {e}")
+
+    # # *** 重要：添加延迟以避免过于频繁的请求 ***
+    # c_utils.sleep()
+    return base_info
+
+
+def __get_cookie__(url):
+    cookie_manager = CookieManager(url)
+    return cookie_manager.get()

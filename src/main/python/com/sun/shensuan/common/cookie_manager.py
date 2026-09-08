@@ -1,7 +1,6 @@
 # cookie_manager.py
 import os
 import time
-import logging
 from telnetlib import EC
 from typing import Dict, Optional
 
@@ -10,9 +9,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.wait import WebDriverWait
 
 from com.sun.shensuan.common.cache import FileCache
-
-logger = logging.getLogger(__name__)
-
+from com.sun.shensuan.stock.config.logger import logger
 
 URL = {
     'https://xueqiu.com/snowman/S/SZ000001/detail#/SDGD': 'xueqiu',
@@ -373,7 +370,6 @@ class CookieManager:
         from selenium.webdriver.common.by import By
         from selenium.webdriver.support.ui import WebDriverWait
         from selenium.webdriver.support import expected_conditions as EC
-        from selenium.common.exceptions import TimeoutException, NoSuchElementException
 
         try:
             # 使用JavaScript直接隐藏弹窗

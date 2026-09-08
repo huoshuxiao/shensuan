@@ -116,12 +116,12 @@ def sleep():
     time.sleep(random.uniform(1.0, 3.0) / 2)
 
 
-def execute(func, **kwargs):
-    """
-    一个通用的重试执行函数。
-    它接受一个函数和其参数，然后执行该函数，并由 tenacity 处理重试逻辑。
-    """
-    return func(**kwargs)
+# def execute(func, **kwargs):
+#     """
+#     一个通用的重试执行函数。
+#     它接受一个函数和其参数，然后执行该函数，并由 tenacity 处理重试逻辑。
+#     """
+#     return func(**kwargs)
 
 # def sleep(random_count):
 #     time.sleep(random.uniform(3.0, 8.0))
