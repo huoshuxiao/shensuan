@@ -1,6 +1,7 @@
 APP_ID = 'shensuan'
 
 CONFIG_PATH = 'config'
+DATA_PATH = 'data'
 
 LOG_FILE_PATH = 'logging.yaml'
 APP_FILE_PATH = 'application.yaml'

@@ -11,20 +11,21 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 
 from com.sun.shensuan.common import utils as c_utils
 # 导入 Cookie 管理模块
-from com.sun.shensuan.common.cookie_manager import cookie_manager
+from com.sun.shensuan.common._cookie_manager import cookie_manager
 from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.common import consts, utils
 from com.sun.shensuan.stock.config import logger
 
 
 # 忽略所有 FutureWarning
-warnings.simplefilter(action='ignore', category=FutureWarning)
+# warnings.simplefilter(action='ignore', category=FutureWarning)
 
 # ==================== 配置 ====================
 DEFAULT_TIMEOUT = 60 * 5  # 设置全局默认超时为 10 秒
 TARGET_URL = {
     'sina': 'https://vip.stock.finance.sina.com.cn/mkt/',
-    'eastmoney': 'https://data.eastmoney.com/zjlx/detail.html',
+    # 'eastmoney': 'https://data.eastmoney.com/zjlx/detail.html',
+    'eastmoney': 'https://quote.eastmoney.com/concept/sh603777.html?from=classic',
 }
 
 # 标志位：防止在获取 Cookie 时触发猴子补丁
@@ -44,7 +45,8 @@ def _get_headers(url):
             headers['Cookie'] = config.get('data.cookies.em')
         else:
             """获取请求头（包含 Cookie）"""
-            cookie = cookie_manager.get(TARGET_URL['eastmoney'])
+            cookie = 'st_nvi=UK5NL2L0fLjzTZw4YRQzQ3cd3; qgqp_b_id=35e29ac6db845d8371046f8bd97684e0; nid18=08b0f387ccf09fc5c047a63b72e03e05; nid18_create_time=1781099554523; gviem=oAXpbS3SzHWNNxaY7GAKDd083; gviem_create_time=1781099554523; EMFUND0=null; EMFUND1=null; EMFUND2=null; EMFUND3=null; EMFUND4=null; EMFUND5=null; EMFUND6=null; EMFUND7=null; EMFUND8=null; EMFUND9=07-12 11:50:07@#$%u94F6%u534E%u76DB%u5B89%u516D%u4E2A%u6708%u6301%u6709%u6DF7%u5408C@%23%24025994; st_si=97268815708053; st_sn=5; st_psi=20260803231514342-113200354966-6184613511; st_asi=20260803231514342-113200354966-6184613511-web.xgnhqdy.zx.ggzx-qh-2; st_pvi=45995062722837; st_sp=2025-12-02%2021%3A55%3A28; st_inirUrl=https%3A%2F%2Fquote.eastmoney.com%2Fcenter%2Fgridlist.html'
+            #cookie_manager.get(TARGET_URL['eastmoney'])
             if cookie:
                 headers['Cookie'] = cookie
         headers['Referer'] = TARGET_URL['eastmoney']

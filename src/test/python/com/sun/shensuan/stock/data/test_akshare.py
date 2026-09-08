@@ -1,6 +1,4 @@
 import os
-import random
-import time
 import warnings
 
 import akshare as ak
@@ -9,7 +7,6 @@ import pytest
 
 from com.sun.shensuan import stock_main
 from com.sun.shensuan.config import config
-from com.sun.shensuan.stock.common import utils
 from com.sun.shensuan.stock.data.extract import top_10, money_flow
 
 
@@ -33,7 +30,7 @@ def test_base_001():
 def test_base_002():
 
     """
-    获取 SH 和 SZ 的股票列表，并合并到主数据框中。
+    获取 股票列表-A股 沪深京三个交易所，并合并到主数据框中。
     """
     # 数据格式不一致，合并后列乱。
 
@@ -109,6 +106,52 @@ def test_base_003():
     # 保存到本地 CSV 文件
     file = os.path.join(os.path.dirname(__file__), 'stock_base_list3.csv')
     df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+
+# 信息少
+@pytest.mark.asyncio
+async def test_base_info_001():
+    stock_individual_info_em_df = ak.stock_individual_info_em(symbol="000001")
+    print(stock_individual_info_em_df)
+
+    stock_individual_info_em_df = ak.stock_individual_info_em(symbol="300001")
+    print(stock_individual_info_em_df)
+
+    stock_individual_info_em_df = ak.stock_individual_info_em(symbol="600000")
+    print(stock_individual_info_em_df)
+
+    stock_individual_info_em_df = ak.stock_individual_info_em(symbol="688001")
+    print(stock_individual_info_em_df)
+
+    stock_individual_info_em_df = ak.stock_individual_info_em(symbol="689009")
+    print(stock_individual_info_em_df)
+
+    stock_individual_info_em_df = ak.stock_individual_info_em(symbol="920992")
+    print(stock_individual_info_em_df)
+
+
+# 不支持北交所
+@pytest.mark.asyncio
+async def test_base_info_002():
+
+    stock_individual_info_em_df = ak.stock_individual_basic_info_xq(symbol="SZ000001",token='213b638b8767b408cb9b4c3a1be125f8381af6e5')
+    print(stock_individual_info_em_df)
+
+    # stock_individual_info_em_df = ak.stock_individual_basic_info_xq(symbol="SZ300001")
+    # print(stock_individual_info_em_df)
+    #
+    # stock_individual_info_em_df = ak.stock_individual_basic_info_xq(symbol="SH600000")
+    # print(stock_individual_info_em_df)
+    #
+    # stock_individual_info_em_df = ak.stock_individual_basic_info_xq(symbol="SH688001")
+    # print(stock_individual_info_em_df)
+    #
+    # stock_individual_info_em_df = ak.stock_individual_basic_info_xq(symbol="SH689009")
+    # print(stock_individual_info_em_df)
+
+    # 不支持北交所
+    # stock_individual_info_em_df = ak.stock_individual_basic_info_xq(symbol="BJ920992")
+    # print(stock_individual_info_em_df)
 
 
 def test_flow_001():
