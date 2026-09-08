@@ -60,19 +60,19 @@ def get_base():
     logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, base_df.shape))
 
 
-token = ''
+# token = ''
 # 40m -> 5m
-def get_base_info():
+async def get_base_info():
     tag = "<< 基础数据-个股信息 >>"
     logger.log(f"获取 {tag}")
 
     # 1. 读取并过滤基础数据
     df = pd.read_csv(utils.get_base_file_path(consts.VERSION), dtype={'代码': str})
     base_df = df[df['交易所'].isin(config.get('data.stock.base.exchange'))]    # 排除北交所
-    base_df = base_df.sort_values(by='代码', ascending=True)
+    # base_df = base_df.sort_values(by='代码', ascending=True)
 
+    # global token
     url='https://xueqiu.com/snowman/S/SZ000001/detail#/SDGD'
-    global token
     token = __get_cookie__(url)
 
     # 2. 将 DataFrame 转换为字典列表，方便并发模块传参
@@ -83,7 +83,8 @@ def get_base_info():
         tasks=tasks,
         func=__get_base_info__,
         max_workers=15,
-        task_name=tag
+        task_name=tag,
+        keyword={'token': token}
     )
 
     # base_infos = []
@@ -138,7 +139,7 @@ def get_base_info():
     #         break
 
     if base_infos:
-        df = pd.DataFrame(base_infos)
+        df = pd.DataFrame(base_infos).sort_values(by='代码', ascending=True)
         # 设置 '代码' 为索引
         df.set_index('代码', inplace=True, drop=True)
         logger.logger.info(f"\n所有数据处理完成，合并后的 DataFrame 形状: {df.shape}")
@@ -150,12 +151,12 @@ def get_base_info():
         logger.logger.warning(tag)
 
 
-def __get_base_info__(row):
-    tag = "<< 基础数据-个股信息-__get_base_info__>>"
+def __get_base_info__(row, keyword):
+    tag = "<< 基础数据-个股信息>>"
     """
     单只股票的数据获取逻辑（供并发模块调用）
     """
-    code, name, exchange = row['代码'], row['名称'], row['交易所'].upper()
+    code, name, exchange, token = row['代码'], row['名称'], row['交易所'].upper(), keyword['token']
 
     base_info = {}
 

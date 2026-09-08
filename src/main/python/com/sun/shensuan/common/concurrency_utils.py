@@ -8,15 +8,16 @@ class TaskRunner:
     """通用并发任务执行器"""
 
     @staticmethod
-    def run(tasks, func, max_workers=10, task_name="任务"):
+    def run(tasks, func, max_workers=10, task_name="任务", **kwargs):
         """
         并发执行任务
 
         Args:
             tasks (list): 任务参数列表，每个元素将作为参数传给 func
-            func (callable): 单个任务的执行函数
+            func (callable): 单个任务的执行函数，签名为 func(task, **kwargs)
             max_workers (int): 最大并发线程数
             task_name (str): 任务名称（用于日志打印）
+            **kwargs: 传递给 func 的额外固定参数
 
         Returns:
             list: 所有任务成功执行后的返回值列表（过滤掉 None）
@@ -30,7 +31,7 @@ class TaskRunner:
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             # 提交所有任务
-            future_to_task = {executor.submit(func, task): task for task in tasks}
+            future_to_task = {executor.submit(func, task, **kwargs): task for task in tasks}
 
             completed = 0
             for future in as_completed(future_to_task):

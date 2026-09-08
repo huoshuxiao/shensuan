@@ -14,6 +14,9 @@ def get_base_file_path(v=None) -> str:
         return os.path.join(config.get(f'data.{v}.raw'), base_file_name)
 
 
-def get_feature_base_file_path() -> str:
+def get_feature_base_file_path(v=None) -> str:
     base_file_name = consts.CSV_FILE_NAME_BASE
-    return os.path.join(config.get('data.feature'), base_file_name)
+    if v is None:
+        return os.path.join(config.get('data.feature'), base_file_name)
+    else:
+        return os.path.join(config.get(f'data.{v}.feature'), base_file_name)
