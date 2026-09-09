@@ -7,11 +7,11 @@ import pandas as pd
 # 1834 新浪 基础
 def test_base_001():
     # 获取所有 ETF 基金列表（A股市场）
-    etf_list = ak.fund_etf_category_sina(symbol="ETF基金")
-    # 获取所有 ETF 基金列表（A股市场）
-    lof_list = ak.fund_etf_category_sina(symbol="LOF基金")
+    df = ak.fund_etf_category_sina(symbol="ETF基金")
+    # # 获取所有 ETF 基金列表（A股市场）
+    # lof_list = ak.fund_etf_category_sina(symbol="LOF基金")
 
-    df = pd.concat([etf_list, lof_list], ignore_index=True)
+    # df = pd.concat([etf_list, lof_list], ignore_index=True)
 
     # 保存到本地 CSV 文件
     file = os.path.join(os.path.dirname(__file__), 'etf_base_list1_sina.csv')

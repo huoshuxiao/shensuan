@@ -1,4 +1,6 @@
+import asyncio
 import os
+import random
 
 import akshare as ak
 import pandas as pd
@@ -79,10 +81,10 @@ async def get_base_info():
     tasks = base_df[['代码', '名称', '交易所']].to_dict('records')
 
     # 3. 调用通用并发模块（全量执行，设置并发数为 15）
-    base_infos = TaskRunner.run(
+    base_infos = await TaskRunner.run(
         tasks=tasks,
         func=__get_base_info__,
-        max_workers=15,
+        max_workers=15 * 3,    # 异步模式下可以稍微调高并发数
         task_name=tag,
         keyword={'token': token}
     )
@@ -151,19 +153,25 @@ async def get_base_info():
         logger.logger.warning(tag)
 
 
-def __get_base_info__(row, keyword):
+async def __get_base_info__(task, keyword):
     tag = "<< 基础数据-个股信息>>"
     """
     单只股票的数据获取逻辑（供并发模块调用）
     """
-    code, name, exchange, token = row['代码'], row['名称'], row['交易所'].upper(), keyword['token']
+    code, name, exchange, token = task['代码'], task['名称'], task['交易所'].upper(), keyword['token']
 
     base_info = {}
 
     try:
         logger.log(f"{tag} 正在处理: {exchange}{code} - {name}")
+
+        # # 非阻塞休眠 异步环境下的防反爬休眠（不会阻塞其他协程）
+        # await asyncio.sleep(random.uniform(0.5, 1.5))
+
         # 获取个股基本信息 雪球财经-个股-公司概况-公司简介
-        base_info_df = ak.stock_individual_basic_info_xq(symbol=f"{exchange}{code}", token=token)
+        # base_info_df = ak.stock_individual_basic_info_xq(symbol=f"{exchange}{code}", token=token)
+        # 将同步的 AKShare 接口放入线程池执行，避免阻塞事件循环
+        base_info_df = await asyncio.to_thread(ak.stock_individual_basic_info_xq, symbol=f"{exchange}{code}", token=token)
         # 2. 将返回的 item-value 格式转换为更易操作的字典
         info_dict = dict(zip(base_info_df['item'], base_info_df['value']))
 
