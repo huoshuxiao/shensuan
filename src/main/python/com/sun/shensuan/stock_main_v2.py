@@ -3,7 +3,7 @@ import warnings
 
 from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.config.logger import logger
-from com.sun.shensuan.stock.v2.data import base
+from com.sun.shensuan.stock.v2.data import base, daily
 from com.sun.shensuan.stock.v2.data.transform import base as t_base
 
 
@@ -39,6 +39,7 @@ def _create_task(coro, task_name="未命名任务"):
 
 async def main():
 
+    # step 1
     # 基础数据
     if config.get('data.stock.run.base'):
         # 获取 基础数据
@@ -55,6 +56,12 @@ async def main():
     if background_tasks:
         print(f"⏳ 主程序准备退出，等待 {len(background_tasks)} 个后台任务完成...")
         await asyncio.gather(*background_tasks)
+
+    # step 2
+    # 日线数据
+    if config.get('data.stock.run.daily'):
+        # 获取 日线数据(历史行情数据)
+        await daily.get()
 
 
 if __name__ == '__main__':

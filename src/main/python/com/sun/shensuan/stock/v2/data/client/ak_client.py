@@ -1,18 +1,22 @@
 import asyncio
+import datetime
 import os
 import random
+from typing import Any
 
 import akshare as ak
 import pandas as pd
 
 from com.sun.shensuan.common import utils as c_utils
 from com.sun.shensuan.common.concurrency_utils import TaskRunner
+from com.sun.shensuan.common.consts import FORMAT_DATE
 from com.sun.shensuan.common.cookie_manager import CookieManager
 from com.sun.shensuan.config import config
 from com.sun.shensuan.stock.common import utils, consts
 from com.sun.shensuan.stock.config import logger
 
 
+# 基础数据
 def get_base():
     tag = "<< 基础数据-股票列表 >>"
     logger.log(f"获取 {tag}")
@@ -62,6 +66,7 @@ def get_base():
     logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, base_df.shape))
 
 
+# 基础数据-个股信息
 # token = ''
 # 40m -> 5m
 async def get_base_info():
@@ -69,8 +74,8 @@ async def get_base_info():
     logger.log(f"获取 {tag}")
 
     # 1. 读取并过滤基础数据
-    df = pd.read_csv(utils.get_base_file_path(consts.VERSION), dtype={'代码': str})
-    base_df = df[df['交易所'].isin(config.get('data.stock.base.exchange'))]    # 排除北交所
+    base_df = pd.read_csv(utils.get_base_file_path(consts.VERSION), dtype={'代码': str})
+    # base_df = df[df['交易所'].isin(config.get('data.stock.base.exchange'))]    # 排除北交所
     # base_df = base_df.sort_values(by='代码', ascending=True)
 
     # global token
@@ -78,13 +83,13 @@ async def get_base_info():
     token = __get_cookie__(url)
 
     # 2. 将 DataFrame 转换为字典列表，方便并发模块传参
-    tasks = base_df[['代码', '名称', '交易所']].to_dict('records')
+    tasks = base_df[config.get('data.stock.columns.base')].to_dict('records')
 
     # 3. 调用通用并发模块（全量执行，设置并发数为 15）
-    base_infos = await TaskRunner.run(
+    base_info = await TaskRunner.run(
         tasks=tasks,
         func=__get_base_info__,
-        max_workers=15 * 3,    # 异步模式下可以稍微调高并发数
+        max_workers=5 * 15,    # 异步模式下可以稍微调高并发数
         task_name=tag,
         keyword={'token': token}
     )
@@ -140,8 +145,8 @@ async def get_base_info():
     #         logger.logger.error(f"获取 {tag} {code} 数据时出错: {e}")
     #         break
 
-    if base_infos:
-        df = pd.DataFrame(base_infos).sort_values(by='代码', ascending=True)
+    if base_info:
+        df = pd.DataFrame(base_info).sort_values(by='代码', ascending=True)
         # 设置 '代码' 为索引
         df.set_index('代码', inplace=True, drop=True)
         logger.logger.info(f"\n所有数据处理完成，合并后的 DataFrame 形状: {df.shape}")
@@ -153,7 +158,7 @@ async def get_base_info():
         logger.logger.warning(tag)
 
 
-async def __get_base_info__(task, keyword):
+async def __get_base_info__(task, keyword) -> dict[str, Any]:
     tag = "<< 基础数据-个股信息>>"
     """
     单只股票的数据获取逻辑（供并发模块调用）
@@ -172,6 +177,9 @@ async def __get_base_info__(task, keyword):
         # base_info_df = ak.stock_individual_basic_info_xq(symbol=f"{exchange}{code}", token=token)
         # 将同步的 AKShare 接口放入线程池执行，避免阻塞事件循环
         base_info_df = await asyncio.to_thread(ak.stock_individual_basic_info_xq, symbol=f"{exchange}{code}", token=token)
+        if base_info_df is None or base_info_df.empty:
+            return base_info
+
         # 2. 将返回的 item-value 格式转换为更易操作的字典
         info_dict = dict(zip(base_info_df['item'], base_info_df['value']))
 
@@ -214,3 +222,76 @@ async def __get_base_info__(task, keyword):
 def __get_cookie__(url):
     cookie_manager = CookieManager(url)
     return cookie_manager.get()
+
+
+# 历史行情数据 日线
+# :param adjust: choice of {"qfq": "前复权", "hfq": "后复权", "": "不复权"}
+async def get_daily(adjust=''):
+    tag = "<< 基础数据-历史行情 >>"
+    logger.log(f"获取 {tag}")
+
+    # 1. 读取并过滤基础数据
+    file_path = os.path.join(config.get(f'data.{consts.VERSION}.raw'), consts.CSV_FILE_NAME_BASE_INFO)
+    df = pd.read_csv(file_path, dtype={'代码': str})
+    base_df = df[df['交易所'].str.lower().isin(config.get('data.stock.base.exchange'))]    # 排除北交所，数据结构与沪深不一致
+
+    # 2. 将 DataFrame 转换为字典列表，方便并发模块传参
+    tasks = base_df[config.get('data.stock.columns.daily')].to_dict('records')
+
+    # 3. 调用通用并发模块（全量执行，设置并发数为 5）
+    daily_df = await TaskRunner.run(
+        tasks=tasks,
+        func=__get_daily__,
+        max_workers=5 * 10,    # 异步模式下可以稍微调高并发数
+        task_name=tag,
+        keyword={'adjust': adjust}
+    )
+    if daily_df:
+        df = pd.concat(daily_df).sort_values(by=['code','date'], ascending=True)
+        # 设置 '代码' 为索引
+        df.set_index(keys=['code','date'], inplace=True, drop=True)
+        logger.logger.info(f"\n所有数据处理完成，合并后的 DataFrame 形状: {df.shape}")
+        # 保存到本地 CSV 文件
+        file_path = os.path.join(config.get(f'data.{consts.VERSION}.raw'), consts.CSV_FILE_NAME_DAILY)
+        df.to_csv(file_path, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+        logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, df.shape))
+    else:
+        logger.logger.warning(tag)
+
+
+# 历史行情数据 日线
+async def __get_daily__(task, keyword) -> pd.DataFrame:
+    tag = "<< 历史行情-腾讯>>"
+    """
+    单只股票的数据获取逻辑（供并发模块调用）
+    """
+    code, name, exchange, listed_date, adjust = task['代码'], task['名称'], task['交易所'].upper(), task['上市日期'], keyword['adjust']
+    logger.log(f"{tag} 正在处理: {exchange}{code} - {name}")
+
+    try:
+        # 非阻塞休眠 异步环境下的防反爬休眠（不会阻塞其他协程）
+        # await asyncio.sleep(random.uniform(1.5, 3.0))
+
+        # try:
+        #     tag = "<< 1-1 历史行情数据-东财>>"
+        #     logger.log(f"{tag} 正在处理: {exchange}{code} - {name}")
+        #     # 将同步的 AKShare 接口放入线程池执行，避免阻塞事件循环
+        #     # 历史行情数据-东财
+        #     stock_zh_a_hist_df = await asyncio.to_thread(ak.stock_zh_a_hist, symbol=f"{code}", period="daily",
+        #                                                  start_date="19900101", end_date='20991231', adjust=adjust)
+        #     stock_zh_a_hist_df.rename(columns={'股票代码': 'code'}, inplace=True)  # 重命名以匹配主表
+        # except Exception:
+        start_date = datetime.date.fromisoformat(listed_date).strftime(FORMAT_DATE)
+        # 将同步的 AKShare 接口放入线程池执行，避免阻塞事件循环
+        # 历史行情数据-腾讯 stock_zh_a_hist_tx
+        stock_zh_a_hist_df = await asyncio.to_thread(ak.stock_zh_a_hist_tx, symbol=f"{code}",
+                                                   start_date=start_date, end_date='20991231', adjust=adjust)
+        if stock_zh_a_hist_df is None or stock_zh_a_hist_df.empty:
+            return pd.DataFrame()
+
+        # 在最左侧插入一列 symbol，值为 "000001"
+        stock_zh_a_hist_df.insert(0, "code", code)
+        return stock_zh_a_hist_df
+    except Exception as e:
+        logger.logger.error(f"获取 {tag} {code} 数据时出错: {e}")
+        return pd.DataFrame()

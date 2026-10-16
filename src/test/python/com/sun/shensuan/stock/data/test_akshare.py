@@ -1,4 +1,5 @@
 import os
+import random
 import warnings
 
 import akshare as ak
@@ -236,3 +237,43 @@ def test_yaml_001():
 @pytest.mark.asyncio
 async def test_main_001():
     await stock_main.main()
+
+
+# 历史行情数据-东财 拦截
+def test_daily_001():
+    stock_zh_a_hist_df = ak.stock_zh_a_hist(symbol="000001", period="daily", start_date="19900101", end_date='19901231',
+                                            adjust="hfq")
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_dailay_em_000001_hfq.csv')
+    stock_zh_a_hist_df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+    random.uniform(1.5, 3.0)
+    stock_zh_a_hist_df2 = ak.stock_zh_a_hist(symbol="000001", period="daily", start_date="19900101", end_date='19901231',
+                                            adjust="")
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_dailay_em_000001.csv')
+    stock_zh_a_hist_df2.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+# # 历史行情数据-新浪 新浪财经数据源对后复权（hfq）的支持存在先天缺陷
+# def test_daily_002():
+#     stock_zh_a_hist_df = ak.stock_zh_a_daily(symbol="sz000001", start_date="19900101", end_date='20991231', adjust="hfq")
+#     # 保存到本地 CSV 文件
+#     file = os.path.join(os.path.dirname(__file__), 'stock_dailay_sina_000001_hfq.csv')
+#     stock_zh_a_hist_df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+#
+#     stock_zh_a_hist_df2 = ak.stock_zh_a_daily(symbol="sz000001", start_date="19900101", end_date='20991231', adjust="")
+#     # 保存到本地 CSV 文件
+#     file = os.path.join(os.path.dirname(__file__), 'stock_dailay_sina_000001.csv')
+#     stock_zh_a_hist_df2.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+# 历史行情数据-腾讯
+def test_daily_003():
+    stock_zh_a_hist_df = ak.stock_zh_a_hist_tx(symbol="SZ000001", start_date="19900101", end_date='20261016', adjust="hfq")
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), 'stock_dailay_tx_000001_hfq.csv')
+    stock_zh_a_hist_df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+    # stock_zh_a_hist_df2 = ak.stock_zh_a_hist_tx(symbol="SZ000001", start_date="19900101", end_date='20991231', adjust="")
+    # # 保存到本地 CSV 文件
+    # file = os.path.join(os.path.dirname(__file__), 'stock_dailay_tx_000001.csv')
+    # stock_zh_a_hist_df2.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
