@@ -219,12 +219,12 @@ async def __get_base_info__(task, keyword) -> dict[str, Any]:
     return base_info
 
 
-def __get_cookie__(url):
-    cookie_manager = CookieManager(url)
+def __get_cookie__(url, cookie_key: str= 'xq_a_token'):
+    cookie_manager = CookieManager(url, cookie_key=cookie_key)
     return cookie_manager.get()
 
 
-# 历史行情数据 日线
+# 历史行情数据 日线 7H (max_workers=5 * 6)
 # :param adjust: choice of {"qfq": "前复权", "hfq": "后复权", "": "不复权"}
 async def get_daily(adjust=''):
     tag = "<< 基础数据-历史行情 >>"
@@ -238,11 +238,14 @@ async def get_daily(adjust=''):
     # 2. 将 DataFrame 转换为字典列表，方便并发模块传参
     tasks = base_df[config.get('data.stock.columns.daily')].to_dict('records')
 
+    # url='https://gu.qq.com/sz003006/gp'
+    # __get_cookie__(url, "dummy")
+
     # 3. 调用通用并发模块（全量执行，设置并发数为 5）
     daily_df = await TaskRunner.run(
         tasks=tasks,
         func=__get_daily__,
-        max_workers=5 * 10,    # 异步模式下可以稍微调高并发数
+        max_workers=5 * 6,    # 异步模式下可以稍微调高并发数
         task_name=tag,
         keyword={'adjust': adjust}
     )
@@ -270,7 +273,7 @@ async def __get_daily__(task, keyword) -> pd.DataFrame:
 
     try:
         # 非阻塞休眠 异步环境下的防反爬休眠（不会阻塞其他协程）
-        # await asyncio.sleep(random.uniform(1.5, 3.0))
+        # await asyncio.sleep(random.uniform(1.2, 2.5))
 
         # try:
         #     tag = "<< 1-1 历史行情数据-东财>>"
@@ -285,7 +288,7 @@ async def __get_daily__(task, keyword) -> pd.DataFrame:
         # 将同步的 AKShare 接口放入线程池执行，避免阻塞事件循环
         # 历史行情数据-腾讯 stock_zh_a_hist_tx
         stock_zh_a_hist_df = await asyncio.to_thread(ak.stock_zh_a_hist_tx, symbol=f"{code}",
-                                                   start_date=start_date, end_date='20991231', adjust=adjust)
+                                                   start_date=start_date, end_date='20991231', adjust=adjust, timeout=60*5)
         if stock_zh_a_hist_df is None or stock_zh_a_hist_df.empty:
             return pd.DataFrame()
 

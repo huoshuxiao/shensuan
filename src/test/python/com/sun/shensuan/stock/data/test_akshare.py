@@ -7,7 +7,9 @@ import pandas as pd
 import pytest
 
 from com.sun.shensuan import stock_main
+from com.sun.shensuan.common import utils
 from com.sun.shensuan.config import config
+from com.sun.shensuan.stock.common import consts
 from com.sun.shensuan.stock.data.extract import top_10, money_flow
 
 
@@ -277,3 +279,39 @@ def test_daily_003():
     # # 保存到本地 CSV 文件
     # file = os.path.join(os.path.dirname(__file__), 'stock_dailay_tx_000001.csv')
     # stock_zh_a_hist_df2.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+# 补跑数据
+def test_daily_003_001():
+
+    code = 'sh689009'
+    date = '19900101'
+    print(f"code: {code}, date: {date}")
+    daily_df = ak.stock_zh_a_hist_tx(symbol=code, start_date=date, end_date='20991231', adjust="hfq", timeout=60*5)
+    print(daily_df)
+
+    # 在最左侧插入一列 symbol，值为 "000001"
+    daily_df.insert(0, "code", code)
+    # 设置 '代码' 为索引
+    daily_df.set_index(keys=['code','date'], inplace=True, drop=True)
+    # 保存到本地 CSV 文件
+    file = os.path.join(os.path.dirname(__file__), f"stock_dailay_tx_{code}_hfq.csv")
+    daily_df.to_csv(file, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+
+# 补跑数据
+def test_daily_003_002():
+    file_path = os.path.join(config.get(f'data.{consts.VERSION}.raw'), consts.CSV_FILE_NAME_DAILY)
+    df = pd.read_csv(file_path, dtype={'code': str})
+
+    file1 = os.path.join(os.path.dirname(__file__), "stock_dailay_tx_sh689009_hfq.csv")
+    df_1 = pd.read_csv(file1, dtype={'code': str})
+    file2 = os.path.join(os.path.dirname(__file__), "stock_dailay_tx_sz302132_hfq.csv")
+    df_2 = pd.read_csv(file2, dtype={'code': str})
+
+    final_df = pd.concat([df, df_1, df_2], ignore_index=True).sort_values(by=['code','date'], ascending=True)
+    # 注意：如果主数据框的 '代码' 列类型与 base_df 的 '代码' 列类型不同（如一个是 int，一个是 str），需要先统一
+    final_df['代码'] = final_df['code'].astype(str)
+    # 设置 '代码' 为索引
+    final_df.set_index(keys=['code', 'date'], inplace=True, drop=True)
+    # 保存到本地 CSV 文件
+    file_path = os.path.join(config.get(f'data.{consts.VERSION}.raw'), f"{consts.CSV_FILE_NAME_DAILY}_{utils.today_8()}")
+    final_df.to_csv(file_path, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题

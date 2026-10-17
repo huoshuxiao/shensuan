@@ -16,6 +16,7 @@ URL = {
     'https://vip.stock.finance.sina.com.cn/mkt/': 'sina',
     'https://data.eastmoney.com/zjlx/detail.html': 'eastmoney',
     'https://quote.eastmoney.com/concept/sh603777.html?from=classic': 'eastmoney',
+    'https://gu.qq.com/sz003006/gp': 'qq'
 }
 
 
@@ -214,11 +215,13 @@ class CookieManager:
                     cookies = self._get_xueqiu(driver, url)
                 elif site == 'eastmoney':
                     cookies = self._get_eastmoney_zjlx(driver, url)
+                else:
+                    cookies = self._get_xueqiu(driver, url)
 
                 # 即使超时，也尝试获取 Cookie
                 cookie = cookies[self.cookie_key]
                 if cookie:
-                    print(f"xq_a_token: {cookie}")
+                    print(f"{self.cookie_key}: {cookie}")
                     return cookie
                 else:
                     print("未获取到 xq_a_token")
@@ -419,5 +422,10 @@ class CookieManager:
     def _merge_cookies(driver, cookie_dict: Dict[str, str]):
         """合并Cookie到字典"""
         cookies = driver.get_cookies()
+        if len(cookies) == 0:
+            cookie_dict['dummy'] = 'dummy'
+            return cookie_dict
+
         for cookie in cookies:
             cookie_dict[cookie['name']] = cookie['value']
+        return cookie_dict
