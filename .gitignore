@@ -213,3 +213,7 @@ __marimo__/
 logs/
 
 data/cache/
+
+config/
+
+data/v2/

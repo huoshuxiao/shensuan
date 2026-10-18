@@ -71,6 +71,17 @@ def remove_excel(file_path):
     if os.path.exists(file):
         os.remove(file)
 
+# 取 txt 最后一行。大文件（推荐，内存友好）
+def get_last_line(file_path, encoding="utf-8") -> str | None:
+    if not os.path.isfile(file_path):
+        return None
+
+    last_line = ""
+    with open(file_path, "r", encoding=encoding) as f:
+        for line in f:
+            last_line = line
+    return last_line.strip()
+
 # 2026-03-06
 def today():
     return datetime.date.today()

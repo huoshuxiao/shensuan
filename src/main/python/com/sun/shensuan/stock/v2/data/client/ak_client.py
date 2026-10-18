@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import os
 import random
+import shutil
 from typing import Any
 
 import akshare as ak
@@ -224,7 +225,9 @@ def __get_cookie__(url, cookie_key: str= 'xq_a_token'):
     return cookie_manager.get()
 
 
-# 历史行情数据 日线 7H (max_workers=5 * 6)
+# 历史行情数据 日线 (max_workers=5 * 6)
+#   全量 7H
+#   日更 50M
 # :param adjust: choice of {"qfq": "前复权", "hfq": "后复权", "": "不复权"}
 async def get_daily(adjust=''):
     tag = "<< 基础数据-历史行情 >>"
@@ -234,6 +237,16 @@ async def get_daily(adjust=''):
     file_path = os.path.join(config.get(f'data.{consts.VERSION}.raw'), consts.CSV_FILE_NAME_BASE_INFO)
     df = pd.read_csv(file_path, dtype={'代码': str})
     base_df = df[df['交易所'].str.lower().isin(config.get('data.stock.base.exchange'))]    # 排除北交所，数据结构与沪深不一致
+
+    # 全量、增量(日更)
+    is_update = False   # 日更Flag
+    dat_path = os.path.join(c_utils.get_data_path(), consts.VERSION, consts.TXT_FILE_NAME_DAY)
+    day = c_utils.get_last_line(dat_path)
+    # 日更 日期
+    if day is not None:
+        base_df['上市日期'] = datetime.date.fromisoformat(day) + datetime.timedelta(days=1)
+        base_df['上市日期'] = base_df['上市日期'].astype(str)  # 变成 "YYYY-MM-DD"
+        is_update = True
 
     # 2. 将 DataFrame 转换为字典列表，方便并发模块传参
     tasks = base_df[config.get('data.stock.columns.daily')].to_dict('records')
@@ -251,13 +264,30 @@ async def get_daily(adjust=''):
     )
     if daily_df:
         df = pd.concat(daily_df).sort_values(by=['code','date'], ascending=True)
-        # 设置 '代码' 为索引
-        df.set_index(keys=['code','date'], inplace=True, drop=True)
-        logger.logger.info(f"\n所有数据处理完成，合并后的 DataFrame 形状: {df.shape}")
+        logger.logger.info(f"\n所有更新的数据处理完成，合并后的 DataFrame 形状: {df.shape}")
         # 保存到本地 CSV 文件
         file_path = os.path.join(config.get(f'data.{consts.VERSION}.raw'), consts.CSV_FILE_NAME_DAILY)
-        df.to_csv(file_path, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
-        logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, df.shape))
+        # 日更
+        if is_update:
+            # 备份文件
+            shutil.copy(file_path, f"{file_path}_{day}")
+            # 更新文件 增量(日更) 日线
+            df_exist = pd.read_csv(file_path, dtype={'code': str})
+            final_df = pd.concat([df_exist, df], ignore_index=True).sort_values(by=['code','date'], ascending=True)
+            # 设置 '代码' 为索引
+            final_df.set_index(keys=['code','date'], inplace=True, drop=True)
+            # 增量(日更) 日线
+            final_df.to_csv(file_path, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+            logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, final_df.shape))
+            # 更新文件 回写日期
+            with open(dat_path, "w") as fh:
+                fh.write(c_utils.today().isoformat() + "\n")
+        else:
+            # 设置 '代码' 为索引
+            df.set_index(keys=['code','date'], inplace=True, drop=True)
+            # 全量
+            df.to_csv(file_path, encoding='utf-8')  # encoding='utf-8' 来避免 BOM 带来的潜在问题
+            logger.logger.info("数据已保存到 {} 数量 {}".format(file_path, df.shape))
     else:
         logger.logger.warning(tag)
 

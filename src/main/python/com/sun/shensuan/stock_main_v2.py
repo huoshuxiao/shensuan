@@ -61,7 +61,8 @@ async def main():
     # 日线数据
     if config.get('data.stock.run.daily'):
         # 获取 日线数据(历史行情数据)
-        asyncio.create_task(daily.get())
+        await daily.get()
+        # asyncio.create_task(daily.get())  # 多线程退出
 
 
 if __name__ == '__main__':
